@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="sw">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kavishe News Room - Admin Dashboard</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen">
+
+    <!-- 1. SKRINI YA LOCK (PIN PROTECTION) -->
+    <div id="lockScreen" class="fixed inset-0 bg-slate-900 flex items-center justify-center p-4 z-50">
+        <div class="bg-white p-6 rounded-2xl shadow-2xl w-full max-w-sm text-center">
+            <div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold">🔒</div>
+            <h2 class="text-xl font-bold text-slate-800 mb-1">Kavishe Admin Suite</h2>
+            <p class="text-xs text-slate-500 mb-4">Ingiza PIN Yako Kuendelea</p>
+            <input type="password" id="adminPinInput" placeholder="Ingiza PIN..." class="w-full bg-slate-100 border border-slate-300 p-3 text-center text-lg font-bold rounded-xl mb-4 focus:outline-none focus:border-blue-600">
+            <button onclick="verifyPin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition">Fungua Dashboard</button>
+            <p id="pinError" class="text-xs text-red-500 font-bold mt-2 hidden">PIN Sio Sahihi! Jaribu Tena.</p>
+        </div>
+    </div>
+
+    <!-- 2. MAIN DASHBOARD CONTENT -->
+    <div id="mainDashboard" class="hidden">
+        
+        <!-- Navigation Bar -->
+        <nav class="bg-slate-900 text-white p-4 shadow-lg">
+            <div class="max-w-6xl mx-auto flex justify-between items-center">
+                <h1 class="text-xl font-bold tracking-wide">Kavishe News Room <span class="text-xs bg-blue-600 px-2 py-1 rounded">Admin</span></h1>
+                <div class="flex items-center gap-2">
+                    <button onclick="openChangePinModal()" class="text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 border border-blue-500 px-3 py-1.5 rounded-lg font-semibold transition">🔑 Badili PIN</button>
+                    <button onclick="lockSystem()" class="text-xs bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg font-semibold transition">🔒 Funga</button>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Stats Bar (Bonus Analytics) -->
+        <div class="max-w-6xl mx-auto p-4 md:p-6 pb-0">
+            <div class="grid grid-cols-3 gap-3 mb-4">
+                <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 text-center">
+                    <p class="text-[10px] uppercase font-bold text-slate-400">Habari Zote</p>
+                    <h3 id="statNews" class="text-lg font-bold text-slate-800">0</h3>
+                </div>
+                <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 text-center">
+                    <p class="text-[10px] uppercase font-bold text-slate-400">Users</p>
+                    <h3 id="statUsers" class="text-lg font-bold text-slate-800">0</h3>
+                </div>
+                <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 text-center">
+                    <p class="text-[10px] uppercase font-bold text-slate-400">Maoni</p>
+                    <h3 id="statFeedback" class="text-lg font-bold text-slate-800">0</h3>
+                </div>
+            </div>
+
+            <!-- Gemini Key Card -->
+            <div class="bg-white p-4 rounded-xl shadow-md mb-6 border-l-4 border-blue-600">
+                <h2 class="font-bold text-slate-900 text-xs mb-2">Mipangilio ya Mwandishi Kavishe (Gemini API Key)</h2>
+                <div class="flex gap-2">
+                    <input type="password" id="geminiKeyInput" placeholder="Weka Gemini API Key yako hapa..." class="flex-1 bg-slate-50 border border-slate-300 p-2 text-xs rounded-lg focus:outline-none focus:border-blue-500">
+                    <button onclick="saveGeminiKey()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">Hifadhi Key</button>
+                </div>
+                <p id="keyStatus" class="text-[10px] text-slate-500 mt-1">Status: Inahakikiwa...</p>
+            </div>
+
+            <!-- Tabs -->
+            <div class="flex border-b border-slate-300 mb-6 bg-white rounded-t-xl overflow-x-auto shadow-sm">
+                <button onclick="switchTab('news')" id="tab-news" class="tab-btn active px-4 py-3 text-xs font-bold border-b-2 border-blue-600 text-blue-600 whitespace-nowrap">Post Habari (AI)</button>
+                <button onclick="switchTab('manage-news')" id="tab-manage-news" class="tab-btn px-4 py-3 text-xs font-bold text-slate-600 whitespace-nowrap">Futa Habari</button>
+                <button onclick="switchTab('users')" id="tab-users" class="tab-btn px-4 py-3 text-xs font-bold text-slate-600 whitespace-nowrap">Watumiaji (<span id="userCount">0</span>)</button>
+                <button onclick="switchTab('ads')" id="tab-ads" class="tab-btn px-4 py-3 text-xs font-bold text-slate-600 whitespace-nowrap">Matangazo (Box 4)</button>
+                <button onclick="switchTab('feedback')" id="tab-feedback" class="tab-btn px-4 py-3 text-xs font-bold text-slate-600 whitespace-nowrap">Maoni (<span id="feedbackCount">0</span>)</button>
+            </div>
+
+            <!-- TAB 1: POST HABARI -->
+            <div id="content-news" class="tab-content">
+                <div class="bg-white p-6 rounded-xl shadow-md space-y-4">
+                    <h3 class="font-bold text-base text-slate-800">Mwandishi Kavishe (AI Editor)</h3>
+                    
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Pakia Picha kutoka Simuni (Image Upload):</label>
+                        <input type="file" id="newsImageFile" accept="image/*" class="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Habari Ghafi / Link ya Mtandaoni:</label>
+                        <textarea id="rawNewsInput" rows="4" placeholder="Paste maelezo ghafi ya habari hapa au dondoo za mtandaoni..." class="w-full bg-slate-50 border border-slate-300 p-2.5 text-xs rounded-lg"></textarea>
+                    </div>
+
+                    <button onclick="processAndPostNews()" id="postBtn" class="w-full bg-slate-900 hover:bg-black text-white font-bold py-3 rounded-lg text-xs transition">
+                        Muite Mwandishi Kavishe & Post Habari
+                    </button>
+                </div>
+            </div>
+
+            <!-- TAB 2: MANAGEMENT YA HABARI ZILIZOPOSTIWA (BONUS) -->
+            <div id="content-manage-news" class="tab-content hidden">
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h3 class="font-bold text-base text-slate-800 mb-4">Habari Zilizopostiwa Hivi Karibuni</h3>
+                    <div id="newsList" class="space-y-3">
+                        <p class="text-xs text-slate-500">Inapakia habari...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 3: USIMAMIZI WA USERS -->
+            <div id="content-users" class="tab-content hidden">
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h3 class="font-bold text-base text-slate-800 mb-4">Orodha ya Watumiaji Waliojisajili</h3>
+                    <div id="usersList" class="space-y-3">
+                        <p class="text-xs text-slate-500">Inapakia watumiaji...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 4: MATANGAZO (BOX 4 NA UPLOAD YA SIMUNI) -->
+            <div id="content-ads" class="tab-content hidden space-y-6">
+                
+                <!-- Box 1: Biashara -->
+                <div class="bg-white p-5 rounded-xl shadow-md border-l-4 border-green-500 space-y-2">
+                    <h4 class="font-bold text-slate-900 text-xs">🏢 Box 1: Tangazo la Biashara (Banner Ad)</h4>
+                    <input type="text" id="ad1Title" placeholder="Kichwa cha Biashara" class="w-full bg-slate-50 border p-2 text-xs rounded-lg">
+                    <label class="block text-[10px] font-bold text-slate-500">Chagua Picha ya Tangazo Simuni:</label>
+                    <input type="file" id="ad1File" accept="image/*" class="w-full text-xs text-slate-500">
+                    <input type="text" id="ad1Link" placeholder="Link ya WhatsApp / Tovuti" class="w-full bg-slate-50 border p-2 text-xs rounded-lg">
+                    <button onclick="saveAdBox('business_banner', 'ad1Title', 'ad1File', 'ad1Link')" class="bg-green-600 text-white text-xs font-bold px-4 py-2 rounded-lg">Hifadhi Tangazo 1</button>
+                </div>
+
+                <!-- Box 2: Malipo Nje -->
+                <div class="bg-white p-5 rounded-xl shadow-md border-l-4 border-amber-500 space-y-2">
+                    <h4 class="font-bold text-slate-900 text-xs">🔒 Box 2: Tangazo la Malipo (Nje ya App / On Launch)</h4>
+                    <input type="text" id="ad2Title" placeholder="Ujumbe wa Malipo / Maelekezo" class="w-full bg-slate-50 border p-2 text-xs rounded-lg">
+                    <label class="block text-[10px] font-bold text-slate-500">Chagua Picha ya Maelekezo Simuni:</label>
+                    <input type="file" id="ad2File" accept="image/*" class="w-full text-xs text-slate-500">
+                    <input type="text" id="ad2Link" placeholder="Link ya Lipa Namba / Admin WhatsApp" class="w-full bg-slate-50 border p-2 text-xs rounded-lg">
+                    <button onclick="saveAdBox('payment_outer', 'ad2Title', 'ad2File', 'ad2Link')" class="bg-amber-600 text-white text-xs font-bold px-4 py-2 rounded-lg">Hifadhi Tangazo 2</button>
+                </div>
+
+                <!-- Box 3: Malipo Ndani -->
+                <div class="bg-white p-5 rounded-xl shadow-md border-l-4 border-purple-500 space-y-2">
+                    <h4 class="font-bold text-slate-900 text-xs">💳 Box 3: Tangazo la Malipo (Ndani ya App / Pop-Up)</h4>
+                    <input type="text" id="ad3Title" placeholder="Kichwa cha Huduma ya Premium" class="w-full bg-slate-50 border p-2 text-xs rounded-lg">
+                    <label class="block text-[10px] font-bold text-slate-500">Chagua Picha ya Bango Simuni:</label>
+                    <input type="file" id="ad3File" accept="image/*" class="w-full text-xs text-slate-500">
+                    <input type="text" id="ad3Link" placeholder="Link ya Kukamilisha Malipo" class="w-full bg-slate-50 border p-2 text-xs rounded-lg">
+                    <button onclick="saveAdBox('payment_inner', 'ad3Title', 'ad3File', 'ad3Link')" class="bg-purple-600 text-white text-xs font-bold px-4 py-2 rounded-lg">Hifadhi Tangazo 3</button>
+                </div>
+
+                <!-- Box 4: App Zangu (APK) -->
+                <div class="bg-white p-5 rounded-xl shadow-md border-l-4 border-blue-500 space-y-2">
+                    <h4 class="font-bold text-slate-900 text-xs">📱 Box 4: Tangazo la App Zangu (Direct APK Download)</h4>
+                    <input type="text" id="ad4Title" placeholder="Jina la App (mfano: Kavishe Notepad Pro)" class="w-full bg-slate-50 border p-2 text-xs rounded-lg">
+                    <label class="block text-[10px] font-bold text-slate-500">Chagua Icon/Picha ya App Simuni:</label>
+                    <input type="file" id="ad4File" accept="image/*" class="w-full text-xs text-slate-500">
+                    <input type="text" id="ad4Link" placeholder="Link ya Direct APK (MediaFire / Google Drive)" class="w-full bg-slate-50 border p-2 text-xs rounded-lg">
+                    <button onclick="saveAdBox('my_apps_apk', 'ad4Title', 'ad4File', 'ad4Link')" class="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-lg">Hifadhi Promo 4</button>
+                </div>
+
+            </div>
+
+            <!-- TAB 5: MAONI -->
+            <div id="content-feedback" class="tab-content hidden">
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h3 class="font-bold text-base text-slate-800 mb-4">Maoni kutoka kwa Watumiaji</h3>
+                    <div id="feedbackList" class="space-y-3">
+                        <p class="text-xs text-slate-500">Inapakia maoni...</p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- SCRIPT YA MAWASILIANO NA FIREBASE NA LOGIC YA PIN -->
+    <script>
+        // 1. Firebase Configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyDvEyLYbxPBS1q_eigerzK8IGd48M0tuLw",
+            authDomain: "kavishe-news-room.firebaseapp.com",
+            projectId: "kavishe-news-room",
+            storageBucket: "kavishe-news-room.firebasestorage.app",
+            messagingSenderId: "939462200150",
+            appId: "1:939462200150:web:674d14e4afc6ccd3d424f7"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        // Default Security PIN
+        let currentAdminPin = "KavisheMkuu2026";
+        let currentGeminiKey = "";
+
+        // Pakia PIN na Gemini Key kutoka Firebase
+        db.collection("settings").doc("security").onSnapshot(doc => {
+            if (doc.exists && doc.data().pin) {
+                currentAdminPin = doc.data().pin;
+            }
+        });
+
+        db.collection("settings").doc("gemini").onSnapshot(doc => {
+            if (doc.exists && doc.data().apiKey) {
+                currentGeminiKey = doc.data().apiKey;
+                document.getElementById("geminiKeyInput").value = currentGeminiKey;
+                document.getElementById("keyStatus").innerText = "Status: Key ipo Tayari ✔️";
+                document.getElementById("keyStatus").className = "text-[10px] text-green-600 font-semibold mt-1";
+            } else {
+                document.getElementById("keyStatus").innerText = "Status: Haipo! Tafadhali hifadhi Key.";
+                document.getElementById("keyStatus").className = "text-[10px] text-red-500 font-semibold mt-1";
+            }
+        });
+
+        // Verifying PIN
+        function verifyPin() {
+            const input = document.getElementById("adminPinInput").value.trim();
+            if (input === currentAdminPin) {
+                document.getElementById("lockScreen").classList.add("hidden");
+                document.getElementById("mainDashboard").classList.remove("hidden");
+                document.getElementById("adminPinInput").value = "";
+                document.getElementById("pinError").classList.add("hidden");
+            } else {
+                document.getElementById("pinError").classList.remove("hidden");
+            }
+        }
+
+        function lockSystem() {
+            document.getElementById("mainDashboard").classList.add("hidden");
+            document.getElementById("lockScreen").classList.remove("hidden");
+        }
+
+        function openChangePinModal() {
+            const newPin = prompt("Ingiza PIN Yako Mpya ya Admin:", currentAdminPin);
+            if (newPin && newPin.trim() !== "") {
+                db.collection("settings").doc("security").set({ pin: newPin.trim() })
+                    .then(() => alert("PIN Mpya imehifadhiwa kikamilifu! Hiyo ndiyo itakayotumika kufungua Dashboard."))
+                    .catch(err => alert("Kosa la kuhifadhi PIN: " + err.message));
+            }
+        }
+
+        function saveGeminiKey() {
+            const key = document.getElementById("geminiKeyInput").value.trim();
+            if (!key) return alert("Weka API Key kwanza!");
+            db.collection("settings").doc("gemini").set({ apiKey: key })
+                .then(() => alert("Gemini API Key imehifadhiwa!"))
+                .catch(err => alert("Kosa: " + err.message));
+        }
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('border-b-2', 'border-blue-600', 'text-blue-600'));
+            
+            document.getElementById('content-' + tabName).classList.remove('hidden');
+            document.getElementById('tab-' + tabName).classList.add('border-b-2', 'border-blue-600', 'text-blue-600');
+        }
+
+        // Helper Function to convert uploaded file from Phone to Base64 Image
+        function convertFileToBase64(fileInput) {
+            return new Promise((resolve, reject) => {
+                if (!fileInput.files || !fileInput.files[0]) return resolve(null);
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = error => reject(error);
+                reader.readAsDataURL(fileInput.files[0]);
+            });
+        }
+
+        // Post Habari kwa Mwandishi Kavishe
+        async function processAndPostNews() {
+            const rawText = document.getElementById("rawNewsInput").value.trim();
+            const fileInput = document.getElementById("newsImageFile");
+
+            if (!rawText) return alert("Ingiza maelezo ghafi ya habari!");
+            if (!currentGeminiKey) return alert("Gemini API Key haipo! Weka key juu kwanza.");
+
+            const btn = document.getElementById("postBtn");
+            btn.disabled = true;
+            btn.innerText = "Mwandishi Kavishe Anaandika...";
+
+            try {
+                const uploadedBase64 = await convertFileToBase64(fileInput);
+
+                const promptText = `
+Wewe ni "Mwandishi Kavishe", Muhariri Mkuu na Mwandishi nguli wa "Kavishe News Room".
+Kazi yako ni kuchukua habari ghafi na kuandika upya habari kamili, yenye kina na ufasaha wa Kiswahili.
+
+MASHARTI:
+1. BADILISHA MAELEZO: Usicopy paste. Badilisha sentensi lakini uweke ukweli ule ule.
+2. UNGANISHA MATUKIO: Unganisha matukio kwa ufundi wa kihabari.
+3. TAJA MWANDISHI (authorTagline):
+   - Mkoani Tanzania: "Na Mwandishi Wetu, [Mkoa] (Ilihaririwa na Mwandishi Kavishe)".
+   - Nje ya Nchi: "Ofisi ya Mwandishi Kavishe nchini humo..."
+   - Dharura/Kuu: "Na Mwandishi Kavishe".
+4. KATEGORIA: Chagua moja kati ya: [Trending, Hot News, Za Kutisha, Comedy, Matokeo, Michezo].
+
+Rudisha JSON PEKEE:
+{
+  "title": "Kichwa cha Habari",
+  "content": "Mwili wa habari...",
+  "category": "Jina la Kategoria",
+  "authorTagline": "Taarifa ya Mwandishi"
+}`;
+
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${currentGeminiKey}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: promptText + "\n\nHabari Ghafi:\n" + rawText }] }] })
+                });
+
+                const data = await res.json();
+                const text = data.candidates[0].content.parts[0].text.replace(/```json/g, '').replace(/```/g, '').trim();
+                const parsed = JSON.parse(text);
+
+                await db.collection("news").add({
+                    title: parsed.title,
+                    content: parsed.content,
+                    category: parsed.category || "Trending",
+                    authorTagline: parsed.authorTagline,
+                    imageUrl: uploadedBase64 || "https://via.placeholder.com/600x300",
+                    createdAt: new Date().toISOString()
+                });
+
+                alert("Mwandishi Kavishe ameweka habari hii kikamilifu!");
+                document.getElementById("rawNewsInput").value = "";
+                fileInput.value = "";
+            } catch (err) {
+                alert("Imefeli kuchakata habari. Jaribu tena.");
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "Muite Mwandishi Kavishe & Post Habari";
+            }
+        }
+
+        // Hifadhi Tangazo (Box 1-4) kwa kupakia picha ya simuni
+        async function saveAdBox(boxType, titleId, fileInputId, linkId) {
+            const title = document.getElementById(titleId).value.trim();
+            const fileInput = document.getElementById(fileInputId);
+            const targetUrl = document.getElementById(linkId).value.trim();
+
+            if (!title) return alert("Weka Kichwa/Maelezo kwanza!");
+
+            try {
+                const uploadedBase64 = await convertFileToBase64(fileInput);
+
+                await db.collection("advertisements").doc(boxType).set({
+                    type: boxType,
+                    title: title,
+                    bannerUrl: uploadedBase64 || "https://via.placeholder.com/400x150",
+                    targetUrl: targetUrl,
+                    updatedAt: new Date().toISOString(),
+                    isActive: true
+                });
+
+                alert("Tangazo la " + boxType + " limehifadhiwa kikamilifu!");
+            } catch (err) {
+                alert("Kosa la kuhifadhi tangazo: " + err.message);
+            }
+        }
+
+        // Realtime Data Loaders (Stats & Lists)
+        db.collection("news").orderBy("createdAt", "desc").onSnapshot(snapshot => {
+            document.getElementById("statNews").innerText = snapshot.size;
+            const list = document.getElementById("newsList");
+            list.innerHTML = "";
+            snapshot.forEach(doc => {
+                const n = doc.data();
+                list.innerHTML += `
+                    <div class="p-3 bg-slate-50 border rounded-lg flex justify-between items-center">
+                        <div>
+                            <h4 class="font-bold text-xs text-slate-800">${n.title}</h4>
+                            <p class="text-[10px] text-slate-500">${n.category} • ${n.authorTagline}</p>
+                        </div>
+                        <button onclick="deleteNews('${doc.id}')" class="text-[10px] bg-red-500 text-white font-bold px-2.5 py-1 rounded">Futa</button>
+                    </div>`;
+            });
+        });
+
+        function deleteNews(id) {
+            if (confirm("Unahakika unataka kufuta habari hii?")) {
+                db.collection("news").doc(id).delete();
+            }
+        }
+
+        db.collection("users").onSnapshot(snapshot => {
+            document.getElementById("statUsers").innerText = snapshot.size;
+            document.getElementById("userCount").innerText = snapshot.size;
+            const list = document.getElementById("usersList");
+            list.innerHTML = "";
+            snapshot.forEach(doc => {
+                const u = doc.data();
+                const isBlocked = u.status === 'blocked';
+                list.innerHTML += `
+                    <div class="p-3 bg-slate-50 border rounded-lg flex justify-between items-center">
+                        <div>
+                            <h4 class="font-bold text-xs text-slate-900">${u.name || 'Bila Jina'}</h4>
+                            <p class="text-[10px] text-slate-500">${u.email}</p>
+                            <span class="text-[10px] font-bold ${isBlocked ? 'text-red-500' : 'text-green-600'}">Status: ${isBlocked ? 'Ameungiwa' : 'Active'}</span>
+                        </div>
+                        <button onclick="toggleBlockUser('${doc.id}', ${isBlocked})" class="text-[10px] font-bold px-3 py-1 rounded ${isBlocked ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}">
+                            ${isBlocked ? 'Fungua' : 'Funga (Siku 60)'}
+                        </button>
+                    </div>`;
+            });
+        });
+
+        function toggleBlockUser(id, isBlocked) {
+            if (isBlocked) {
+                db.collection("users").doc(id).update({ status: 'active', blockMessage: '', unblockDate: null });
+            } else {
+                const msg = prompt("Weka ujumbe wa kumuonyesha user akifungiwa:", "Akaunti yako imefungiwa kwa siku 60.");
+                if (msg === null) return;
+                const unblockDate = new Date();
+                unblockDate.setDate(unblockDate.getDate() + 60);
+
+                db.collection("users").doc(id).update({
+                    status: 'blocked',
+                    blockMessage: msg,
+                    unblockDate: unblockDate.toISOString()
+                });
+            }
+        }
+
+        db.collection("feedbacks").onSnapshot(snapshot => {
+            document.getElementById("statFeedback").innerText = snapshot.size;
+            document.getElementById("feedbackCount").innerText = snapshot.size;
+            const list = document.getElementById("feedbackList");
+            list.innerHTML = "";
+            snapshot.forEach(doc => {
+                const f = doc.data();
+                list.innerHTML += `
+                    <div class="p-3 bg-slate-50 border-l-4 border-blue-600 rounded-r-lg">
+                        <h4 class="font-bold text-xs text-slate-800">${f.userName || 'Mtumiaji'} (${f.userEmail})</h4>
+                        <p class="text-xs text-slate-600 italic my-1">"${f.message}"</p>
+                    </div>`;
+            });
+        });
+    </script>
+</body>
+</html>
